@@ -136,6 +136,7 @@
       <div class="block">
         <strong>Full backup and restore</strong>
         <div class="row"><button id="downloadBackupBtn" type="button">Download full backup</button></div>
+        <div class="row"><button type="button" id="cloudConnect">Connect Google Drive</button><button type="button" id="cloudNow">Back up now</button><button type="button" id="cloudRestore">Restore cloud backup</button></div><p id="cloudBackupStatus" role="status"></p>
         <label for="restoreBackupFile">Restore from backup file</label>
         <input id="restoreBackupFile" type="file" accept=".json,application/json" />
         <p class="hint">Includes cards, learning progress, revision dates and preferences.</p>
@@ -156,6 +157,8 @@
 
   <script src="grammar.js?v=20261206r1"></script>
   <script src="app.js?v=20261206r1"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="cloud-backup.js?v=20261206r2"></script>
   <script src="updates.js?v=20261206r1"></script>
 </body>
 </html>
