@@ -4,7 +4,7 @@ const clientId="735036103853-vlgnug6eaqdodgm77tkgqh4t4se7733c.apps.googleusercon
 const scope="https://www.googleapis.com/auth/drive.file";
 const root="https://www.googleapis.com/drive/v3/files";
 const folderName="German Flashcards Backups";
-let token="", expires=0, client, busy=false, timer, lastFingerprint="", folderId="";
+let token="", expires=0, client, busy=false, pending=false, timer, lastFingerprint="", folderId="";
 const status=document.getElementById("cloudBackupStatus");
 const say=s=>{status.textContent=s;};
 const valid=()=>token && Date.now()<expires;
@@ -32,7 +32,7 @@ async function folder(){
 }
 async function files(){return (await list("trashed = false and '"+await folder()+"' in parents")).filter(f=>/^german-flashcards-\d{4}-\d{2}-\d{2}(?:T[\d-]+Z-[a-f0-9-]+)?\.json$/.test(f.name)).sort((a,b)=>b.name.localeCompare(a.name));}
 async function backup(){
- if(busy)return;
+ if(busy){pending=true;return;}
  if(!valid()){say("Google Drive disconnected. Connect to resume automatic backups.");return;}
  busy=true;
  try{
@@ -41,7 +41,6 @@ async function backup(){
  const fingerprint=JSON.stringify({...obj,exportedAt:null});
  if(fingerprint===lastFingerprint)return;
  const name="german-flashcards-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+crypto.randomUUID()+".json";
- const same=[];
  const boundary="flashcards_"+crypto.randomUUID();
  const meta={name,parents:[await folder()]};
  const body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(meta)+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+raw+"\r\n--"+boundary+"--";
@@ -51,18 +50,20 @@ async function backup(){
  if(check!==raw)throw Error("Backup verification failed");
  lastFingerprint=fingerprint;say("Backup verified: "+obj.exportedAt);
  // Preserve older files until secondary-copy verification can be coordinated.
- }catch(e){say(e.message);}finally{busy=false;}
+ }catch(e){say(e.message);}finally{busy=false;if(pending){pending=false;queue();}}
 }
 function queue(){clearTimeout(timer);timer=setTimeout(backup,2500);}
 document.getElementById("cloudConnect").onclick=()=>{
  if(!window.google?.accounts?.oauth2){say("Google sign-in unavailable; try again online.");return;}
  client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>{
  if(r.error){say("Google sign-in failed: "+r.error);return;}
+ if(!r.access_token || !google.accounts.oauth2.hasGrantedAllScopes(r,scope)){say("Drive permission not granted.");return;}
  token=r.access_token;expires=Date.now()+Number(r.expires_in)*1000-30000;folderId="";lastFingerprint="";say("Connected. Choose Back up now or Restore cloud backup.");
  },error_callback:()=>say("Google sign-in cancelled or blocked.")});
  client.requestAccessToken({prompt:""});
 };
 document.getElementById("cloudNow").onclick=backup;
+document.addEventListener("change",queue);
 document.getElementById("cloudRestore").onclick=async()=>{
  try{if(busy)throw Error("Backup in progress");if(!valid())throw Error("Connect Google Drive first");
  const choices=await files();if(!choices.length)throw Error("No cloud backups found");
