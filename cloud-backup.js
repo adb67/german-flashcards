@@ -30,7 +30,7 @@ async function folder(){
  const data=await (await request(root+"?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:folderName,mimeType:"application/vnd.google-apps.folder"})})).json();
  return folderId=data.id;
 }
-async function files(){return (await list("trashed = false and '"+await folder()+"' in parents")).filter(f=>/^german-flashcards-\d{4}-\d{2}-\d{2}\.json$/.test(f.name)).sort((a,b)=>b.name.localeCompare(a.name));}
+async function files(){return (await list("trashed = false and '"+await folder()+"' in parents")).filter(f=>/^german-flashcards-\d{4}-\d{2}-\d{2}(?:T[\d-]+Z-[a-f0-9-]+)?\.json$/.test(f.name)).sort((a,b)=>b.name.localeCompare(a.name));}
 async function backup(){
  if(busy)return;
  if(!valid()){say("Google Drive disconnected. Connect to resume automatic backups.");return;}
@@ -39,20 +39,14 @@ async function backup(){
  await window.flashcardsReady;
  const raw=backupSnapshot(), obj=JSON.parse(raw);decodeBackup(obj);
  const fingerprint=JSON.stringify({...obj,exportedAt:null});
- const day=new Date().toISOString().slice(0,10), name="german-flashcards-"+day+".json";
- const existing=await files(), same=existing.filter(f=>f.name===name);
- if(same.length>1)throw Error("Duplicate daily backup; resolve before writing");
- if(fingerprint===lastFingerprint && same.length)return;
- if(same.length){
- const previous=await (await request(root+"/"+same[0].id+"?alt=media")).json();
- if(JSON.stringify({...previous,exportedAt:null})===fingerprint){lastFingerprint=fingerprint;say("Backup verified: "+previous.exportedAt);return;}
- if(!confirm("A different backup already exists for today. Replace it with this device's current progress?")){say("Backup skipped to protect existing cloud progress.");return;}
- }
+ if(fingerprint===lastFingerprint)return;
+ const name="german-flashcards-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+crypto.randomUUID()+".json";
+ const same=[];
  const boundary="flashcards_"+crypto.randomUUID();
- const meta=same.length?{}:{name,parents:[await folder()]};
+ const meta={name,parents:[await folder()]};
  const body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(meta)+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+raw+"\r\n--"+boundary+"--";
- const url="https://www.googleapis.com/upload/drive/v3/files"+(same.length?"/"+same[0].id:"")+"?uploadType=multipart&fields=id";
- const saved=await (await request(url,{method:same.length?"PATCH":"POST",headers:{"Content-Type":"multipart/related; boundary="+boundary},body})).json();
+ const url="https://www.googleapis.com/upload/drive/v3/files"+""+"?uploadType=multipart&fields=id";
+ const saved=await (await request(url,{method:"POST",headers:{"Content-Type":"multipart/related; boundary="+boundary},body})).json();
  const check=await (await request(root+"/"+saved.id+"?alt=media")).text();
  if(check!==raw)throw Error("Backup verification failed");
  lastFingerprint=fingerprint;say("Backup verified: "+obj.exportedAt);
@@ -64,7 +58,7 @@ document.getElementById("cloudConnect").onclick=()=>{
  if(!window.google?.accounts?.oauth2){say("Google sign-in unavailable; try again online.");return;}
  client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>{
  if(r.error){say("Google sign-in failed: "+r.error);return;}
- token=r.access_token;expires=Date.now()+Number(r.expires_in)*1000-30000;folderId="";lastFingerprint="";backup();
+ token=r.access_token;expires=Date.now()+Number(r.expires_in)*1000-30000;folderId="";lastFingerprint="";say("Connected. Choose Back up now or Restore cloud backup.");
  },error_callback:()=>say("Google sign-in cancelled or blocked.")});
  client.requestAccessToken({prompt:""});
 };
