@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "2026.12.06.1";
+  const APP_VERSION = "2026.12.06.2";
   const checkButton = document.getElementById("checkUpdateBtn");
   const reloadButton = document.getElementById("reloadAppBtn");
   const updateStatus = document.getElementById("updateStatus");
