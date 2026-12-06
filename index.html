@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>German Flashcards</title>
-  <link rel="stylesheet" href="styles.css?v=20261123r7" />
+  <link rel="stylesheet" href="styles.css?v=20261206r1" />
 </head>
 <body>
   <!-- MAIN MENU / FILTER OVERLAY -->
@@ -107,7 +107,7 @@
       <div class="block">
         <div class="small">Auto-load CSV (recommended)</div>
         <div class="small hint">
-          If the file <code>flashcard_final_with_examples.csv</code> is in the same folder as the app, it will load automatically.
+          If the file <code>flashcard_final_with_examples.csv</code> is in the same folder as the app, it will load automatically unless you have restored or explicitly imported a deck.
         </div>
       </div>
 
@@ -133,6 +133,13 @@
 
       <hr class="sep" />
 
+      <div class="block">
+        <strong>Full backup and restore</strong>
+        <div class="row"><button id="downloadBackupBtn" type="button">Download full backup</button></div>
+        <label for="restoreBackupFile">Restore from backup file</label>
+        <input id="restoreBackupFile" type="file" accept=".json,application/json" />
+        <p class="hint">Includes cards, learning progress, revision dates and preferences.</p>
+      </div>
       <div class="row">
         <button id="exportBtn">Export JSON</button>
         <button id="importBtn">Import JSON</button>
@@ -142,13 +149,13 @@
         placeholder='Paste/export JSON here...'></textarea>
 
       <p class="hint">
-        Export backs up your deck. Import replaces your deck + progress.
+        Export backs up your deck, progress and preferences. Import replaces existing data after confirmation. Older vocabulary-only backups reset progress.
       </p>
     </details>
   </main>
 
-  <script src="grammar.js?v=20261123r7"></script>
-  <script src="app.js?v=20261123r7"></script>
-  <script src="updates.js?v=20261123r7"></script>
+  <script src="grammar.js?v=20261206r1"></script>
+  <script src="app.js?v=20261206r1"></script>
+  <script src="updates.js?v=20261206r1"></script>
 </body>
 </html>

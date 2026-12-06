@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.23.7",
-  "released": "2026-11-23",
-  "notes": "Moved manual update and reload buttons into a compact hamburger settings menu; automatic startup updates continue to run."
+  "version": "2026.12.06.1",
+  "released": "2026-12-06",
+  "notes": "Full backup and restore of learning progress, schedules and preferences; JSON file transfer and restored deck protection."
 }

@@ -679,7 +679,7 @@ refreshCsvBtn.addEventListener("click", async () => {
   if (!url) return alert("Paste a CSV URL first.");
   try {
     const cards = await loadCardsFromCSVUrl(url);
-    state = initState(extendWithGrammar(cards));
+    state = {...initState(extendWithGrammar(cards)), preserveRestoredDeck:true};
     state.selectedCaseFilters = [];
     saveCaseFilters([]);
     saveSelectedTypes(state.selectedTypes);
@@ -703,7 +703,7 @@ csvFileInput.addEventListener("change", async () => {
     const cards = rowsToCards(parseCSV(text));
     if (!cards.length) throw new Error("No valid cards found in this CSV.");
 
-    state = initState(extendWithGrammar(cards));
+    state = {...initState(extendWithGrammar(cards)), preserveRestoredDeck:true};
     state.selectedCaseFilters = [];
     saveCaseFilters([]);
     saveSelectedTypes(state.selectedTypes);
@@ -719,44 +719,76 @@ csvFileInput.addEventListener("change", async () => {
   }
 });
 
-// JSON export/import
-exportBtn.addEventListener("click", () => {
-  const payload = { cards: state.cards };
-  jsonBox.value = JSON.stringify(payload, null, 2);
-});
-
-importBtn.addEventListener("click", () => {
-  try {
-    const obj = JSON.parse(jsonBox.value);
-    if (!obj.cards || !Array.isArray(obj.cards)) throw new Error("Missing cards array");
-
-    const cards = obj.cards
-      .filter(c => c && typeof c.de === "string" && typeof c.en === "string")
-      .map(c => ({
-        de: c.de.trim(),
-        en: c.en.trim(),
-        type: (c.type || "other").toString().trim().toLowerCase(),
-        example: (c.example || "").toString().trim(),
-        example_en: (c.example_en || "").toString().trim(),
-        grammarId: (c.grammarId || "").toString().trim(),
-        caseType: (c.caseType || "").toString().trim().toLowerCase(),
-        grammarNote: (c.grammarNote || "").toString().trim(),
-      }))
-      .filter(c => c.de && c.en);
-
-    if (!cards.length) throw new Error("No valid cards found");
-
-    state = initState(extendWithGrammar(cards));
-    state.selectedCaseFilters = [];
-    saveCaseFilters([]);
-    saveSelectedTypes(state.selectedTypes);
-    saveState();
-    currentIndex = pickNextIndex(state, -1);
-    renderCard();
-    showMenu();
-  } catch (e) {
-    alert("Import failed: " + e.message);
+// JSON backup and restore
+const BACKUP_FORMAT = "de-flashcards-backup";
+function makeBackup(s, autoSpeak, sourceUrl) {
+  return {format:BACKUP_FORMAT, backupVersion:1, exportedAt:new Date().toISOString(),
+    cards:s.cards, progress:s.progress, lastIndex:s.lastIndex,
+    selectedTypes:s.selectedTypes, selectedCaseFilters:s.selectedCaseFilters,
+    preferences:{autoSpeak,csvUrl:sourceUrl}};
+}
+function decodeBackup(obj) {
+  const fail = msg => {throw new Error(msg);};
+  if (!obj || !Array.isArray(obj.cards) || !obj.cards.length) fail("Missing cards");
+  const fields=["type","example","example_en","grammarId","caseType","grammarNote","caseExample","caseExampleEn","promptEn","promptPerson"];
+  const validCard=c=>c && typeof c.de==="string" && c.de.trim() && typeof c.en==="string" && c.en.trim() && fields.every(k=>c[k]===undefined||typeof c[k]==="string") && !/[<>]/.test(c.type||"");
+  if(obj.format===undefined && obj.backupVersion===undefined) {
+    if(Object.prototype.hasOwnProperty.call(obj,"progress")) fail("Unrecognised progress format");
+    const cards=obj.cards.filter(validCard).map(c=>({...c,de:c.de.trim(),en:c.en.trim(),type:(c.type||"other").trim().toLowerCase()||"other"}));
+    if(!cards.length) fail("No valid cards");
+    return {legacy:true,cards};
   }
+  if(obj.format!==BACKUP_FORMAT||obj.backupVersion!==1) fail("Unsupported backup version");
+  if(!obj.cards.every(validCard)) fail("Invalid card");
+  if(!Array.isArray(obj.progress)||obj.progress.length!==obj.cards.length||!obj.progress.every(p=>p&&Number.isSafeInteger(p.reps)&&p.reps>=0&&Number.isSafeInteger(p.intervalDays)&&p.intervalDays>=0&&Number.isFinite(p.ease)&&p.ease>=1.3&&Number.isFinite(p.dueMs)&&p.dueMs>=0)) fail("Invalid revision progress");
+  if(!Number.isInteger(obj.lastIndex)||obj.lastIndex < -1||obj.lastIndex>=obj.cards.length) fail("Invalid last index");
+  const types=new Set(obj.cards.map(c=>(c.type||"other").toLowerCase().trim()));
+  if(!Array.isArray(obj.selectedTypes)||!obj.selectedTypes.length||!obj.selectedTypes.every(t=>typeof t==="string"&&types.has(t))) fail("Invalid selected types");
+  const cases=["pronoun:nominative","pronoun:accusative","pronoun:dative","verb:dative","verb:accusative","verb:both"];
+  if(!Array.isArray(obj.selectedCaseFilters)||!obj.selectedCaseFilters.every(t=>cases.includes(t))) fail("Invalid grammar filters");
+  if(!obj.preferences||typeof obj.preferences.autoSpeak!=="boolean"||typeof obj.preferences.csvUrl!=="string") fail("Invalid preferences");
+  return {legacy:false,state:{version:4,cards:obj.cards,progress:obj.progress,lastIndex:obj.lastIndex,selectedTypes:obj.selectedTypes,selectedCaseFilters:obj.selectedCaseFilters,preserveRestoredDeck:true},preferences:obj.preferences};
+}
+function writeBackupStorage(storage,entries) {
+  const previous=entries.map(([key])=>[key,storage.getItem(key)]);
+  try {for(const [key,value] of entries) storage.setItem(key,value);}
+  catch(error) {
+    try {for(const [key,value] of previous) value===null?storage.removeItem(key):storage.setItem(key,value);}
+    catch {throw new Error("Storage write and rollback failed; retain your backup file.");}
+    throw error;
+  }
+}
+function backupSnapshot() {
+  return JSON.stringify(makeBackup(state,autoSpeakToggle.checked,localStorage.getItem(CSV_URL_KEY)||""),null,2);
+}
+function restoreBackup(text) {
+  try {
+    const decoded=decodeBackup(JSON.parse(text));
+    const next=decoded.legacy?{...initState(extendWithGrammar(decoded.cards)),selectedCaseFilters:[],preserveRestoredDeck:true}:decoded.state;
+    if(decoded.legacy) next.selectedTypes=uniqueTypes(next.cards);
+    const prefs=decoded.legacy?{autoSpeak:autoSpeakToggle.checked,csvUrl:localStorage.getItem(CSV_URL_KEY)||""}:decoded.preferences;
+    if(!confirm(decoded.legacy?"Vocabulary-only backup: replace deck and reset progress?":"Restore full backup and replace current deck, progress and preferences?")) return;
+    writeBackupStorage(localStorage,[[STORAGE_KEY,JSON.stringify(next)],[TYPES_KEY,JSON.stringify(next.selectedTypes)],[CASE_FILTER_KEY,JSON.stringify(next.selectedCaseFilters)],[AUTOSPEAK_KEY,prefs.autoSpeak?"1":"0"],[CSV_URL_KEY,prefs.csvUrl]]);
+    state=next; autoSpeakToggle.checked=prefs.autoSpeak; csvUrl.value=prefs.csvUrl;
+    currentIndex=pickNextIndex(state,state.lastIndex); renderCard(); showMenu(); alert("Backup restored.");
+  } catch(e) {alert("Import failed: "+e.message);}
+}
+exportBtn.addEventListener("click",async()=>{await window.flashcardsReady;jsonBox.value=backupSnapshot();});
+importBtn.addEventListener("click",async()=>{await window.flashcardsReady;restoreBackup(jsonBox.value);});
+const downloadBackupBtn=document.getElementById("downloadBackupBtn");
+const restoreBackupFile=document.getElementById("restoreBackupFile");
+if(downloadBackupBtn) downloadBackupBtn.addEventListener("click",async()=>{
+  await window.flashcardsReady;
+  try {
+    const url=URL.createObjectURL(new Blob([backupSnapshot()],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="german-flashcards-"+new Date().toISOString().slice(0,10)+".json";
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  } catch(e) {alert("Backup failed: "+e.message);}
+});
+if(restoreBackupFile) restoreBackupFile.addEventListener("change",async()=>{
+  try {const file=restoreBackupFile.files[0];if(!file)return;await window.flashcardsReady;restoreBackup(await file.text());}
+  catch(e){alert("Import failed: "+e.message);}
+  finally{restoreBackupFile.value="";}
 });
 
 // Menu overlay interactions
@@ -807,8 +839,10 @@ startBtn.addEventListener("click", () => {
 // ---------- Startup ----------
 window.flashcardsReady = (async function start() {
   // Try to auto-load local CSV file if it exists on the same host
-  const cards = await tryAutoLoadLocalCSV();
-  state = reconcileStudyState(state, extendWithGrammar(cards && cards.length ? cards : state.cards));
+  if (!state.preserveRestoredDeck) {
+    const cards = await tryAutoLoadLocalCSV();
+    state = reconcileStudyState(state, extendWithGrammar(cards && cards.length ? cards : state.cards));
+  }
   saveState();
 
   currentIndex = pickNextIndex(state, state.lastIndex);
